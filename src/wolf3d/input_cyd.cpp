@@ -1,4 +1,6 @@
 #include <stdint.h>
+#include <stddef.h>
+#include <stdio.h>
 
 #include <SDL.h>
 
@@ -12,6 +14,7 @@
 #undef mkdir
 
 #include "wl_def.h"
+#include "board_config.h"
 
 #if CYD_MCP23017_ENABLE
 #include <Wire.h>
@@ -28,6 +31,7 @@ public:
 };
 
 extern HardwareSerial Serial;
+extern HardwareSerial Serial1;
 extern "C" int digitalRead(uint8_t pin);
 extern "C" void pinMode(uint8_t pin, uint8_t mode);
 extern "C" void cyd_native_set_key(int32_t key, bool down);
@@ -97,9 +101,44 @@ bool isReleaseChar(int ch) {
   return ch >= 'A' && ch <= 'Z';
 }
 
-void pumpSerialControls() {
-  while (Serial.available() > 0) {
-    const int ch = Serial.read();
+// Legacy Bluetooth bridge packet: F0, NES-style button state, matching checksum.
+// This is the protocol used by the already-paired bridge from the CYD project.
+void applyLegacyBridgeState(uint8_t buttons) {
+  cyd_native_set_key(SDLK_LCTRL,  (buttons & 0x01) != 0);  // A: fire
+  cyd_native_set_key(SDLK_SPACE,  (buttons & 0x02) != 0);  // B: use/open
+  cyd_native_set_key(SDLK_LALT,   (buttons & 0x04) != 0);  // Select: strafe
+  cyd_native_set_key(SDLK_RETURN, (buttons & 0x08) != 0);  // Start: confirm
+  cyd_native_set_key(SDLK_UP,     (buttons & 0x10) != 0);
+  cyd_native_set_key(SDLK_DOWN,   (buttons & 0x20) != 0);
+  cyd_native_set_key(SDLK_LEFT,   (buttons & 0x40) != 0);
+  cyd_native_set_key(SDLK_RIGHT,  (buttons & 0x80) != 0);
+}
+
+void pumpSerialControls(HardwareSerial& port) {
+  while (port.available() > 0) {
+    const int ch = port.read();
+#if FREENOVE_INTERNAL_FS
+    if (&port == &Serial1) {
+      enum : uint8_t { WAIT_HEADER, WAIT_BUTTONS, WAIT_CHECKSUM };
+      static uint8_t parserState = WAIT_HEADER;
+      static uint8_t buttons = 0;
+      const uint8_t byte = static_cast<uint8_t>(ch);
+
+      if (parserState == WAIT_HEADER) {
+        if (byte == 0xF0) parserState = WAIT_BUTTONS;
+        continue;
+      }
+      if (parserState == WAIT_BUTTONS) {
+        buttons = byte;
+        parserState = WAIT_CHECKSUM;
+        continue;
+      }
+
+      parserState = WAIT_HEADER;
+      if (byte == buttons) applyLegacyBridgeState(buttons);
+      continue;
+    }
+#endif
     const int32_t key = serialCharToKey(ch);
     if (key == SDLK_UNKNOWN) continue;
     const bool release = isReleaseChar(ch);
@@ -222,7 +261,10 @@ void cyd_poll_mcp23017_buttons() {
 #endif
 
 extern "C" void cyd_native_poll_input(void) {
-  pumpSerialControls();
+  pumpSerialControls(Serial);
+#if FREENOVE_INTERNAL_FS
+  pumpSerialControls(Serial1);
+#endif
   pollBootButton();
   cyd_poll_touch_controls();
 #if CYD_MCP23017_ENABLE

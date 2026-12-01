@@ -1,6 +1,7 @@
 #include <Arduino.h>
 
-#ifdef LCDWIKI_ES3C28P
+#if defined(LCDWIKI_ES3C28P) || (FREENOVE_INTERNAL_FS && !defined(FREENOVE_ES8311_SOUND))
+extern "C" void ensureOplTask(void) {}
 extern "C" void cyd_hw_tone_init(void) {}
 extern "C" void cyd_hw_tone(uint16_t) {}
 extern "C" uint32_t cyd_hw_millis(void) { return millis(); }

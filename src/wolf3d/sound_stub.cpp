@@ -403,6 +403,10 @@ bool playPinnedPcm(uint8_t channel, soundnames sound) {
     ch.toneStopMs = cyd_hw_millis() + (ch.pinnedTotalLen / 7) + 20;
     ch.currentSound = sound;
     return true;
+#else
+    (void)channel;
+    (void)sound;
+    return false;
 #endif
 }
 }

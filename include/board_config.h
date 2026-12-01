@@ -5,6 +5,14 @@
 #define DISPLAY_ROTATION 1
 #define TFT_BACKLIGHT_PIN 21
 
+// Physical controller bridge input for the Freenove ESP32-S3 CYD.
+// The Bluetooth bridge's TX wire connects to the RX-labeled header pin.
+// On the FNK0104B 2.8-inch Freenove this is GPIO 44.
+#if FREENOVE_INTERNAL_FS
+#define FREENOVE_CONTROLLER_UART_RX_PIN 44
+#define FREENOVE_CONTROLLER_UART_BAUD 115200
+#endif
+
 #define TOUCH_CS 33
 #define TOUCH_IRQ 36
 #define TOUCH_SCLK 25
@@ -129,7 +137,7 @@
 #define TOUCH_INVERT_X 0
 #define TOUCH_INVERT_Y 0
 
-#ifdef LCDWIKI_ES3C28P
+#if defined(LCDWIKI_ES3C28P) || FREENOVE_INTERNAL_FS
 #undef DISPLAY_ROTATION
 #undef TFT_BACKLIGHT_PIN
 #undef TOUCH_CS
@@ -171,7 +179,11 @@
 #define CYD_RGB_LED_ENABLE 0
 #define CYD_MCP23017_ENABLE 0
 #define CYD_S2_FACE_ENABLE 0
+#if defined(FREENOVE_ES8311_SOUND)
+#define CYD_WOLF_BASIC_SOUND 1
+#else
 #define CYD_WOLF_BASIC_SOUND 0
+#endif
 #define CYD_WOLF_LOW_RES_WALL_TEXTURES 0
 #define CYD_WOLF_WALL_TEXTURE_DIM 64
 #define CYD_WOLF_DOWNSAMPLED_WEAPON 0
@@ -179,6 +191,6 @@
 #define CYD_WOLF_WALL_COLUMN_STEP 1
 #define CYD_WOLF_USE_DMA_PRESENT 0
 #define CYD_WOLF_DMA_STRIPE_ROWS 8
-#define CYD_WOLF_DEMO_MODE 1
+#define CYD_WOLF_DEMO_MODE 0
 #define CYD_WOLF_DEMO_CYCLE 1
 #endif

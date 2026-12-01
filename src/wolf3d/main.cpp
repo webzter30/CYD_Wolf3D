@@ -1,11 +1,23 @@
 #include <Arduino.h>
 #include <SPI.h>
+#if FREENOVE_INTERNAL_FS
+#include <LittleFS.h>
+#else
 #include <SD.h>
+#endif
 #include <TFT_eSPI.h>
 #include "esp_wifi.h"
 #include "esp_bt.h"
 
 #include "board_config.h"
+
+#ifndef FREENOVE_INTERNAL_FS
+#define FREENOVE_INTERNAL_FS 0
+#endif
+
+#ifndef FREENOVE_DISPLAY_DIAG
+#define FREENOVE_DISPLAY_DIAG 0
+#endif
 
 #ifndef CYD_WOLF_PALETTE_BRIGHTNESS_PERCENT
 #define CYD_WOLF_PALETTE_BRIGHTNESS_PERCENT 100
@@ -349,7 +361,11 @@ String uppercasePath(String path) {
 }
 
 bool sdExistsCaseFriendly(const String &path) {
+#if FREENOVE_INTERNAL_FS
+  return LittleFS.exists(path) || LittleFS.exists(uppercasePath(path));
+#else
   return SD.exists(path) || SD.exists(uppercasePath(path));
+#endif
 }
 
 bool hasCompleteDataSet(const char *extension, String *missingPath = nullptr) {
@@ -525,20 +541,36 @@ extern "C" void cyd_present_indexed(const uint8_t *pixels, int width, int height
 
 void setup() {
   // Release Bluetooth controller memory to reclaim SRAM
+#if !FREENOVE_INTERNAL_FS
   esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+#endif
 
   Serial.setTxBufferSize(2048);
   Serial.begin(460800);
+
+#if FREENOVE_INTERNAL_FS
+  // Receive controller commands from the separate Bluetooth bridge. The
+  // bridge TX wire connects to the Freenove RX header (GPIO 44); this does
+  // not use the Pi.
+  Serial1.setRxBufferSize(1024);
+  Serial1.begin(FREENOVE_CONTROLLER_UART_BAUD, SERIAL_8N1,
+                FREENOVE_CONTROLLER_UART_RX_PIN, -1);
+#endif
 
   pinMode(TFT_BACKLIGHT_PIN, OUTPUT);
   digitalWrite(TFT_BACKLIGHT_PIN, HIGH);
 #ifdef LCDWIKI_ES3C28P
   lcdwikiPanelInit();
-  lcdwikiFill(0x0000);
+  lcdwikiFill(FREENOVE_DISPLAY_DIAG ? 0x07e0 : 0x0000);
 #else
   wolfTft.init();
   wolfTft.setRotation(DISPLAY_ROTATION);
   wolfTft.setSwapBytes(true);
+#endif
+#if FREENOVE_DISPLAY_DIAG
+  while (true) {
+    delay(1000);
+  }
 #endif
 #if CYD_WOLF_USE_DMA_PRESENT
   tftDmaReady = wolfTft.initDMA();
@@ -563,8 +595,15 @@ void setup() {
 #ifndef LCDWIKI_ES3C28P
   wolfTft.drawString(buildStr, 12, 12, 4);
 #endif
-  fatalScreen("Mounting SD card...");
-
+  fatalScreen("Mounting game storage...");
+#if FREENOVE_INTERNAL_FS
+  if (!LittleFS.begin(true)) {
+    fatalScreen("Internal storage mount failed");
+    while (true) {
+      delay(1000);
+    }
+  }
+#else
   wolfSdSpi.begin(SD_SCLK, SD_MISO, SD_MOSI, SD_CS);
   if (!SD.begin(SD_CS, wolfSdSpi, 20000000)) {
     fatalScreen("SD mount failed");
@@ -572,6 +611,7 @@ void setup() {
       delay(1000);
     }
   }
+#endif
 
   String detectedExtension = detectGameData();
   if (!detectedExtension.length()) return;
@@ -606,16 +646,21 @@ void setup() {
       vTaskDelete(NULL);
     },
     "gameTask",
-    8192,
+    FREENOVE_INTERNAL_FS ? 24576 : 8192,
     &s_ext,
     5,
     nullptr,
     1 // Run on Core 1
   );
 
-  // Deleting loopTask reclaims its 8192-byte stack immediately
+  // The S3 build keeps loopTask alive so its watchdog remains serviced.
+#if !FREENOVE_INTERNAL_FS
   vTaskDelete(NULL);
+#endif
 }
 
 void loop() {
+#if FREENOVE_INTERNAL_FS
+  delay(10);
+#endif
 }
